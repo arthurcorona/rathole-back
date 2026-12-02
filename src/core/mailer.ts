@@ -88,3 +88,49 @@ export async function sendPasswordResetEmail(to: string, token: string): Promise
     throw new Error(`Resend error: ${error.message}`);
   }
 }
+
+const escapeHtml = (s: string) =>
+  s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+
+/**
+ * Avisa os admins de uma denúncia no fórum. Vai só o motivo e o link:
+ * o conteúdo denunciado pode ter dado pessoal e não deve ser copiado para caixas de email.
+ */
+export async function sendForumReportEmail(
+  to: string[],
+  report: { kind: 'tópico' | 'comentário'; threadTitle: string; threadSlug: string; reason: string; reporter: string },
+): Promise<void> {
+  if (to.length === 0) return;
+  const link = `${appUrl()}/forum/${encodeURIComponent(report.threadSlug)}`;
+  const admin = `${appUrl()}/admin#forum`;
+
+  const html = `<!DOCTYPE html>
+<html>
+  <body style="font-family: -apple-system, Segoe UI, Roboto, sans-serif; max-width: 560px; margin: 40px auto; padding: 0 20px; color: #1a1a1a;">
+    <h1 style="font-size: 22px; margin: 0 0 16px;">Nova denúncia no fórum</h1>
+    <p style="font-size: 15px; line-height: 1.5; color: #444;">
+      <strong>@${escapeHtml(report.reporter)}</strong> denunciou um ${report.kind} em
+      <a href="${link}">${escapeHtml(report.threadTitle)}</a>.
+    </p>
+    <p style="font-size: 15px; line-height: 1.5; color: #444; border-left: 3px solid #ccc; padding-left: 12px;">
+      ${escapeHtml(report.reason)}
+    </p>
+    <p style="margin: 24px 0;">
+      <a href="${admin}" style="display:inline-block; padding:12px 24px; background:#000; color:#fff; text-decoration:none; border-radius:6px; font-weight:500;">
+        Abrir a moderação
+      </a>
+    </p>
+  </body>
+</html>`;
+
+  const { error } = await getClient().emails.send({
+    from: `Rathole <${emailFrom()}>`,
+    to,
+    subject: `Denúncia no fórum: ${report.threadTitle.slice(0, 80)}`,
+    html,
+  });
+
+  if (error) {
+    throw new Error(`Resend error: ${error.message}`);
+  }
+}

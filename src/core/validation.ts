@@ -1,6 +1,7 @@
 import { z, ZodSchema } from 'zod';
 import { FastifyReply } from 'fastify';
 import dns from 'dns/promises';
+import { FORUM_CATEGORY_SLUGS } from '../modules/forum/forum.constants';
 
 const httpUrl = z
   .string()
@@ -79,6 +80,66 @@ export const commentCreateSchema = z.object({
   parent_id: z.string().uuid('parent_id inválido').optional().nullable(),
   guest_name: z.string().min(1).max(40).optional(),
 });
+
+// Fórum
+const forumCategory = z.enum(FORUM_CATEGORY_SLUGS, { message: 'Categoria inválida' });
+const forumTitle = z.string().trim().min(5, 'Título muito curto').max(200, 'Título muito longo');
+const forumContent = z.string().trim().min(10, 'Texto muito curto').max(20000, 'Texto muito longo');
+
+export const forumThreadCreateSchema = z.object({
+  title: forumTitle,
+  content: forumContent,
+  category: forumCategory,
+});
+
+export const forumThreadUpdateSchema = z
+  .object({
+    title: forumTitle.optional(),
+    content: forumContent.optional(),
+    category: forumCategory.optional(),
+  })
+  .refine((d) => d.title !== undefined || d.content !== undefined || d.category !== undefined, {
+    message: 'Nada para atualizar',
+    path: ['title'],
+  });
+
+export const forumListQuerySchema = z.object({
+  category: forumCategory.optional(),
+  sort: z.enum(['recent', 'top']).optional().default('recent'),
+  mine: z.enum(['1', 'true']).optional(), // "meus tópicos": inclui pendentes e recusados
+  page: z.coerce.number().int().min(1).max(10000).optional().default(1),
+  limit: z.coerce.number().int().min(1).max(50).optional().default(20),
+});
+
+export const forumCommentCreateSchema = z.object({
+  content: z.string().trim().min(1, 'Comentário vazio').max(5000, 'Comentário muito longo'),
+  parent_id: z.string().uuid('parent_id inválido').optional().nullable(),
+});
+
+export const forumReportCreateSchema = z
+  .object({
+    thread_id: z.string().uuid('thread_id inválido').optional(),
+    comment_id: z.string().uuid('comment_id inválido').optional(),
+    reason: z.string().trim().min(3, 'Conte o motivo da denúncia').max(500, 'Motivo muito longo'),
+  })
+  .refine((d) => (d.thread_id ? 1 : 0) + (d.comment_id ? 1 : 0) === 1, {
+    message: 'Denuncie um tópico ou um comentário',
+    path: ['thread_id'],
+  });
+
+export const forumRejectSchema = z.object({
+  reason: z.string().trim().max(500, 'Motivo muito longo').optional().nullable(),
+});
+
+export const forumModerationPatchSchema = z
+  .object({
+    pinned: z.boolean().optional(),
+    locked: z.boolean().optional(),
+  })
+  .refine((d) => d.pinned !== undefined || d.locked !== undefined, {
+    message: 'Nada para atualizar',
+    path: ['pinned'],
+  });
 
 // Suggestions
 export const suggestionCreateSchema = z.object({

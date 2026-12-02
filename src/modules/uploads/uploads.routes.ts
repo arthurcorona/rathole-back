@@ -2,6 +2,7 @@ import { FastifyInstance } from 'fastify';
 import path from 'path';
 import { createClient } from '@supabase/supabase-js';
 import { slugify } from '../../utils/stringUtils';
+import { userRateLimit } from '../../core/rateLimit';
 
 // Cliente Supabase (service_role: só roda no backend, nunca exposto ao browser)
 const supabase = createClient(
@@ -25,7 +26,8 @@ const MAX_FILE_SIZE = 5 * 1024 * 1024;
 
 export async function uploadRoutes(app: FastifyInstance) {
 
-  app.post('/upload', { onRequest: [app.authenticate] }, async (request, reply) => {
+  // Qualquer conta sobe imagem (avatar no perfil); o limite por usuário protege o bucket (1 GB no free).
+  app.post('/upload', { onRequest: [app.authenticate], config: userRateLimit(app, 20, '1 hour') }, async (request, reply) => {
     const data = await request.file({ limits: { fileSize: MAX_FILE_SIZE } });
 
     if (!data) {

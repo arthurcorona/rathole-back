@@ -53,10 +53,13 @@ export const postTags = pgTable('post_tags', {
   pk: primaryKey(t.post_id, t.tag_id),
 }));
 
+// Comentário de um post do blog (post_id) OU de um tópico do fórum (forum_thread_id).
+// O banco garante que só um dos dois vem preenchido (comments_target_chk, drizzle/0004_forum.sql).
 export const comments = pgTable('comments', {
   id: uuid('id').defaultRandom().primaryKey(),
   content: text('content').notNull(),
-  post_id: uuid('post_id').references(() => posts.id).notNull(),
+  post_id: uuid('post_id').references(() => posts.id),
+  forum_thread_id: uuid('forum_thread_id').references(() => forumThreads.id, { onDelete: 'cascade' }),
   user_id: uuid('user_id').references(() => users.id), // Pode ser nulo (anon)
   guest_name: text('guest_name'), // anon
   parent_id: uuid('parent_id'), // (threads)
@@ -104,6 +107,50 @@ export const radarItems = pgTable('radar_items', {
   statusCreatedIdx: index('radar_items_status_created_idx').on(t.status, t.created_at),
 }));
 
+// Fórum (SQL em drizzle/0004_forum.sql). Tópico de usuário comum nasce `pending`;
+// de membro ou admin nasce `published`, a não ser que o filtro de dado sensível o segure.
+export const forumThreads = pgTable('forum_threads', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  slug: text('slug').notNull().unique(),
+  title: text('title').notNull(),
+  content: text('content').notNull(),
+  category: text('category').notNull(),
+  author_id: uuid('author_id').references(() => users.id).notNull(),
+  status: text('status', { enum: ['pending', 'published', 'rejected'] }).notNull().default('pending'),
+  rejection_reason: text('rejection_reason'),
+  pinned: boolean('pinned').notNull().default(false),
+  locked: boolean('locked').notNull().default(false),
+  upvotes_count: integer('upvotes_count').notNull().default(0),
+  last_activity_at: timestamp('last_activity_at', { withTimezone: true }).notNull().defaultNow(),
+  approved_at: timestamp('approved_at', { withTimezone: true }),
+  created_at: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updated_at: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  deleted_at: timestamp('deleted_at', { withTimezone: true }),
+}, (t) => ({
+  statusActivityIdx: index('forum_threads_status_activity_idx').on(t.status, t.last_activity_at.desc()),
+  authorIdx: index('forum_threads_author_idx').on(t.author_id),
+}));
+
+export const forumVotes = pgTable('forum_votes', {
+  thread_id: uuid('thread_id').references(() => forumThreads.id, { onDelete: 'cascade' }).notNull(),
+  user_id: uuid('user_id').references(() => users.id).notNull(),
+  created_at: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => ({
+  pk: primaryKey({ columns: [t.thread_id, t.user_id] }),
+}));
+
+// Denúncia de um tópico OU de um comentário do fórum (forum_reports_target_chk).
+export const forumReports = pgTable('forum_reports', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  thread_id: uuid('thread_id').references(() => forumThreads.id, { onDelete: 'cascade' }),
+  comment_id: uuid('comment_id').references(() => comments.id, { onDelete: 'cascade' }),
+  reporter_id: uuid('reporter_id').references(() => users.id).notNull(),
+  reason: text('reason').notNull(),
+  status: text('status', { enum: ['open', 'resolved'] }).notNull().default('open'),
+  created_at: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  resolved_at: timestamp('resolved_at', { withTimezone: true }),
+});
+
 // relations
 
 export const usersRelations = relations(users, ({ many }) => ({
@@ -140,12 +187,39 @@ export const commentsRelations = relations(comments, ({ one, many }) => ({
     fields: [comments.user_id],
     references: [users.id],
   }),
+  thread: one(forumThreads, {
+    fields: [comments.forum_thread_id],
+    references: [forumThreads.id],
+  }),
   parent: one(comments, {
     fields: [comments.parent_id],
     references: [comments.id],
     relationName: 'replies',
   }),
   replies: many(comments, { relationName: 'replies' }),
+}));
+
+export const forumThreadsRelations = relations(forumThreads, ({ one, many }) => ({
+  author: one(users, {
+    fields: [forumThreads.author_id],
+    references: [users.id],
+  }),
+  comments: many(comments),
+}));
+
+export const forumReportsRelations = relations(forumReports, ({ one }) => ({
+  reporter: one(users, {
+    fields: [forumReports.reporter_id],
+    references: [users.id],
+  }),
+  thread: one(forumThreads, {
+    fields: [forumReports.thread_id],
+    references: [forumThreads.id],
+  }),
+  comment: one(comments, {
+    fields: [forumReports.comment_id],
+    references: [comments.id],
+  }),
 }));
 
 export const suggestionsRelations = relations(suggestions, ({ one }) => ({
